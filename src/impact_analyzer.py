@@ -4,52 +4,54 @@ from collections import deque
 
 def analyze_impact(graph, changed_functions):
     """
-    Analyze direct and indirect impact using Breadth-First Search (BFS).
+    Analyze direct and indirect impact using BFS.
 
-    Args:
-        graph: A directed NetworkX dependency graph.
-        changed_functions: A list of modified function names.
+    Graph direction:
+        Caller -> Callee
 
-    Returns:
-        A dictionary containing direct and indirect impacts.
+    Direct impact:
+        Functions that directly call a changed function.
+
+    Indirect impact:
+        Functions that depend on directly impacted functions.
     """
 
-    changed_functions = set(changed_functions)
+    changed_functions = {
+        function
+        for function in changed_functions
+        if function in graph
+    }
 
     direct = set()
-
-    # Find all directly affected functions.
-    for function_name in changed_functions:
-
-        if function_name not in graph:
-            continue
-
-        direct.update(graph.successors(function_name))
-
-    # Changed functions should not appear in impact results.
-    direct.difference_update(changed_functions)
-
-    # Initialize BFS.
-    visited = changed_functions.union(direct)
-    queue = deque(direct)
-
     indirect = set()
 
-    # Explore all dependency levels.
-    while queue:
+    # Analyze each changed function independently.
+    for changed_function in changed_functions:
 
-        current_function = queue.popleft()
+        queue = deque([(changed_function, 0)])
+        visited = {changed_function}
 
-        for dependent in graph.successors(current_function):
+        while queue:
 
-            if dependent not in visited:
+            current_function, depth = queue.popleft()
 
-                visited.add(dependent)
-                indirect.add(dependent)
+            for caller in graph.predecessors(current_function):
 
-                queue.append(dependent)
+                if caller in visited:
+                    continue
 
-    # Return sorted results.
+                visited.add(caller)
+
+                if depth == 0:
+                    direct.add(caller)
+                else:
+                    indirect.add(caller)
+
+                queue.append((caller, depth + 1))
+
+    # A function should not appear in both categories.
+    indirect -= direct
+
     return {
         "direct": sorted(direct),
         "indirect": sorted(indirect)

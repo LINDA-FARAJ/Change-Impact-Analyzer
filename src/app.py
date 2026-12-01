@@ -30,7 +30,6 @@ class ChangeImpactApp:
 
         self.graph = nx.DiGraph()
 
-        # Graph zoom settings
         self.zoom_level = 1.0
         self.base_figure_size = (12, 9)
 
@@ -678,10 +677,90 @@ class ChangeImpactApp:
 
             self.graph = result["graph"]
 
-            changed_functions = (
-                changes["modified"] +
-                changes["added"]
+            # --------------------------------------------------
+            # Prepare Changed Functions
+            # --------------------------------------------------
+
+            changed_functions = changes["modified"]
+
+            # --------------------------------------------------
+            # DEBUG 1: Detected Changes
+            # --------------------------------------------------
+
+            print("\n")
+            print("=" * 65)
+            print("                 PROJECT ANALYSIS DEBUG")
+            print("=" * 65)
+
+            print("\n[1] DETECTED FUNCTION CHANGES")
+
+            print("\nAdded Functions:")
+            for function in changes["added"]:
+                print("  +", function)
+
+            print("\nRemoved Functions:")
+            for function in changes["removed"]:
+                print("  -", function)
+
+            print("\nModified Functions:")
+            for function in changes["modified"]:
+                print("  *", function)
+
+            print("\nUnchanged Functions:")
+            for function in changes["unchanged"]:
+                print("  =", function)
+
+            # --------------------------------------------------
+            # DEBUG 2: Graph Nodes
+            # --------------------------------------------------
+
+            print("\n[2] GRAPH NODES")
+
+            print(
+                "Total Nodes:",
+                self.graph.number_of_nodes()
             )
+
+            for node in sorted(self.graph.nodes()):
+                print("  ", repr(node))
+
+            # --------------------------------------------------
+            # DEBUG 3: Graph Edges
+            # --------------------------------------------------
+
+            print("\n[3] GRAPH EDGES (Caller -> Callee)")
+
+            print(
+                "Total Edges:",
+                self.graph.number_of_edges()
+            )
+
+            if self.graph.number_of_edges() == 0:
+
+                print("  No dependency edges found.")
+
+            else:
+
+                for caller, callee in sorted(
+                    self.graph.edges()
+                ):
+
+                    print(
+                        f"  {caller} -> {callee}"
+                    )
+
+            # --------------------------------------------------
+            # DEBUG 4: Changed Functions Before Filtering
+            # --------------------------------------------------
+
+            print("\n[4] CHANGED FUNCTIONS BEFORE FILTERING")
+
+            for function in changed_functions:
+                print("  ", repr(function))
+
+            # --------------------------------------------------
+            # Filter Changed Functions
+            # --------------------------------------------------
 
             changed_functions = [
                 function
@@ -689,10 +768,59 @@ class ChangeImpactApp:
                 if function in self.graph
             ]
 
+            # --------------------------------------------------
+            # DEBUG 5: Changed Functions After Filtering
+            # --------------------------------------------------
+
+            print("\n[5] CHANGED FUNCTIONS AFTER FILTERING")
+
+            for function in changed_functions:
+                print("  ", repr(function))
+
+            if not changed_functions:
+                print(
+                    "  WARNING: No added or modified functions "
+                    "exist in the new dependency graph."
+                )
+
+            # --------------------------------------------------
+            # DEBUG 6: Impact Analysis
+            # --------------------------------------------------
+
+            print("\n[6] IMPACT ANALYSIS")
+
             impact = analyze_impact(
                 self.graph,
                 changed_functions
             )
+
+            print("\nChanged Functions:")
+            for function in changed_functions:
+                print("  ", function)
+
+            print("\nDirect Impact:")
+
+            if impact["direct"]:
+                for function in impact["direct"]:
+                    print("  ", function)
+            else:
+                print("  No direct impact found.")
+
+            print("\nIndirect Impact:")
+
+            if impact["indirect"]:
+                for function in impact["indirect"]:
+                    print("  ", function)
+            else:
+                print("  No indirect impact found.")
+
+            print("\n" + "=" * 65)
+            print("              END OF PROJECT ANALYSIS DEBUG")
+            print("=" * 65 + "\n")
+
+            # --------------------------------------------------
+            # Display Impact
+            # --------------------------------------------------
 
             self.display_impact(impact)
 
@@ -700,6 +828,10 @@ class ChangeImpactApp:
             self.zoom_level = 1.0
 
             self.display_graph()
+
+            # --------------------------------------------------
+            # Summary
+            # --------------------------------------------------
 
             summary = (
                 f"Old files: {result['old_file_count']}   |   "
@@ -732,6 +864,10 @@ class ChangeImpactApp:
                 "Analysis Error",
                 str(error)
             )
+
+            print("\n========== ANALYSIS ERROR ==========")
+            print(type(error).__name__, ":", error)
+            print("====================================\n")
 
     # --------------------------------------------------
     # Display Changes
@@ -795,13 +931,6 @@ class ChangeImpactApp:
 
         """
         Format long function names into multiple lines.
-
-        Example:
-            services/payroll.py::calculate_salary
-
-        Becomes:
-            services/payroll.py::
-            calculate_salary
         """
 
         node_name = str(node_name)
@@ -852,11 +981,6 @@ class ChangeImpactApp:
     # --------------------------------------------------
 
     def calculate_graph_size(self):
-
-        """
-        Calculate figure dimensions according to graph size.
-        Larger projects receive a larger drawing area.
-        """
 
         node_count = max(
             self.graph.number_of_nodes(),
@@ -917,10 +1041,7 @@ class ChangeImpactApp:
         node_count = self.graph.number_of_nodes()
         edge_count = self.graph.number_of_edges()
 
-        # --------------------------------------------------
-        # 1. Dynamic Figure Size
-        # --------------------------------------------------
-
+        # Dynamic Figure Size
         self.base_figure_size = self.calculate_graph_size()
 
         width = self.base_figure_size[0] * self.zoom_level
@@ -932,11 +1053,7 @@ class ChangeImpactApp:
             forward=True
         )
 
-        # --------------------------------------------------
-        # 2. Better Graph Layout
-        # --------------------------------------------------
-
-        # Increase spacing between nodes.
+        # Graph Layout
         optimal_k = 18.0 / math.sqrt(max(node_count, 1))
 
         positions = nx.spring_layout(
@@ -948,10 +1065,7 @@ class ChangeImpactApp:
             weight=None
         )
 
-        # --------------------------------------------------
-        # 3. Format Node Labels
-        # --------------------------------------------------
-
+        # Format Node Labels
         labels = {
             node: self.format_node_label(
                 node,
@@ -960,10 +1074,7 @@ class ChangeImpactApp:
             for node in self.graph.nodes()
         }
 
-        # --------------------------------------------------
-        # 4. Dynamic Node Size
-        # --------------------------------------------------
-
+        # Dynamic Node Size
         if node_count <= 15:
             node_size = 2400
             font_size = 8
@@ -980,10 +1091,7 @@ class ChangeImpactApp:
             node_size = 1300
             font_size = 5
 
-        # --------------------------------------------------
-        # 5. Draw Nodes
-        # --------------------------------------------------
-
+        # Draw Nodes
         nx.draw_networkx_nodes(
             self.graph,
             positions,
@@ -995,29 +1103,23 @@ class ChangeImpactApp:
             alpha=0.95
         )
 
-        # --------------------------------------------------
-        # 6. Draw Edges
-        # --------------------------------------------------
-
+        # Draw Directed Edges
         nx.draw_networkx_edges(
             self.graph,
             positions,
             ax=self.ax,
             arrows=True,
             arrowstyle="-|>",
-            arrowsize=13,
-            width=1.0,
-            edge_color="#536878",
-            alpha=0.65,
-            connectionstyle="arc3,rad=0.08",
-            min_source_margin=12,
-            min_target_margin=15
+            arrowsize=28,
+            edge_color="#E74C3C",
+            width=2.2,
+            alpha=0.95,
+            connectionstyle="arc3,rad=0.15",
+            min_source_margin=20,
+            min_target_margin=25
         )
 
-        # --------------------------------------------------
-        # 7. Draw Labels
-        # --------------------------------------------------
-
+        # Draw Labels
         nx.draw_networkx_labels(
             self.graph,
             positions,
@@ -1037,10 +1139,7 @@ class ChangeImpactApp:
             }
         )
 
-        # --------------------------------------------------
-        # 8. Improve Drawing Area
-        # --------------------------------------------------
-
+        # Improve Drawing Area
         self.ax.margins(0.22)
 
         self.ax.set_aspect(
@@ -1049,10 +1148,9 @@ class ChangeImpactApp:
         )
 
         self.ax.set_facecolor("#FFFFFF")
-
         self.figure.patch.set_facecolor("#FFFFFF")
 
-        # Add information about graph size.
+        # Graph Information
         self.ax.text(
             0.01,
             0.01,
@@ -1063,13 +1161,8 @@ class ChangeImpactApp:
             verticalalignment="bottom"
         )
 
-        # --------------------------------------------------
-        # 9. Final Rendering
-        # --------------------------------------------------
-
-        self.figure.tight_layout(
-            pad=3.0
-        )
+        # Final Rendering
+        self.figure.tight_layout(pad=3.0)
 
         self.zoom_label.config(
             text=f"{int(self.zoom_level * 100)}%"

@@ -7,11 +7,17 @@ def build_dependency_graph(dependencies):
     Build a directed dependency graph.
 
     Each node represents a function.
-    An edge A -> B means that function B calls function A.
+
+    Edge A -> B means:
+        Function A calls function B.
 
     Args:
-        dependencies: Dictionary where each key is a function
-        and its value is a list of functions it calls.
+        dependencies:
+            {
+                "main.py::main": [
+                    "report.py::generate_report"
+                ]
+            }
 
     Returns:
         A NetworkX DiGraph.
@@ -19,12 +25,12 @@ def build_dependency_graph(dependencies):
 
     graph = nx.DiGraph()
 
-    for function_name, called_functions in dependencies.items():
+    for caller, called_functions in dependencies.items():
 
-        graph.add_node(function_name)
+        graph.add_node(caller)
 
-        for called_function in called_functions:
+        for callee in called_functions:
 
-            graph.add_edge(called_function, function_name)
+            graph.add_edge(caller, callee)
 
     return graph
