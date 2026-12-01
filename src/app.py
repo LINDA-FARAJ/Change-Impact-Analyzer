@@ -11,6 +11,7 @@ from matplotlib.backends.backend_tkagg import (
 )
 
 from src.project_analyzer import analyze_projects
+from src.impact_analyzer import analyze_impact
 
 
 class ChangeImpactApp:
@@ -19,21 +20,84 @@ class ChangeImpactApp:
 
         self.root = root
         self.root.title("Python Change Impact Analyzer")
-        self.root.geometry("1250x800")
-        self.root.minsize(950, 650)
+        self.root.geometry("1400x900")
+        self.root.minsize(1000, 650)
 
         self.old_path = tk.StringVar()
         self.new_path = tk.StringVar()
 
         self.graph = nx.DiGraph()
 
+        # Graph zoom settings
+        self.zoom_level = 1.0
+        self.base_figure_size = (8, 6)
+
         self.create_interface()
+
+    # --------------------------------------------------
+    # Main Interface
+    # --------------------------------------------------
 
     def create_interface(self):
 
         # Main container
-        main_frame = ttk.Frame(self.root, padding=12)
-        main_frame.pack(fill=tk.BOTH, expand=True)
+        outer_frame = ttk.Frame(self.root)
+        outer_frame.pack(fill=tk.BOTH, expand=True)
+
+        # Scrollable canvas
+        self.page_canvas = tk.Canvas(
+            outer_frame,
+            highlightthickness=0
+        )
+
+        page_scrollbar = ttk.Scrollbar(
+            outer_frame,
+            orient=tk.VERTICAL,
+            command=self.page_canvas.yview
+        )
+
+        self.page_canvas.configure(
+            yscrollcommand=page_scrollbar.set
+        )
+
+        page_scrollbar.pack(
+            side=tk.RIGHT,
+            fill=tk.Y
+        )
+
+        self.page_canvas.pack(
+            side=tk.LEFT,
+            fill=tk.BOTH,
+            expand=True
+        )
+
+        # Scrollable content
+        main_frame = ttk.Frame(
+            self.page_canvas,
+            padding=12
+        )
+
+        self.canvas_window = self.page_canvas.create_window(
+            (0, 0),
+            window=main_frame,
+            anchor="nw"
+        )
+
+        main_frame.bind(
+            "<Configure>",
+            self.update_scroll_region
+        )
+
+        self.page_canvas.bind(
+            "<Configure>",
+            self.resize_scrollable_content
+        )
+
+        # Mouse wheel scrolling
+        self.page_canvas.bind_all(
+            "<MouseWheel>",
+            self.on_mousewheel
+        )
 
         # Title
         title = ttk.Label(
@@ -41,53 +105,85 @@ class ChangeImpactApp:
             text="Python Change Impact Analyzer",
             font=("Arial", 19, "bold")
         )
+
         title.pack(pady=(0, 15))
 
-        # Project selection section
+        # Project selection
         path_frame = ttk.LabelFrame(
             main_frame,
             text="Project Selection",
             padding=10
         )
-        path_frame.pack(fill=tk.X, pady=5)
+
+        path_frame.pack(
+            fill=tk.X,
+            pady=5
+        )
 
         # Old project
         ttk.Label(
             path_frame,
             text="Old Project:"
-        ).grid(row=0, column=0, sticky="w", pady=5)
+        ).grid(
+            row=0,
+            column=0,
+            sticky="w",
+            pady=5
+        )
 
         ttk.Entry(
             path_frame,
-            textvariable=self.old_path,
-            width=85
-        ).grid(row=0, column=1, padx=8, sticky="ew")
+            textvariable=self.old_path
+        ).grid(
+            row=0,
+            column=1,
+            padx=8,
+            sticky="ew"
+        )
 
         ttk.Button(
             path_frame,
             text="Browse",
             command=self.select_old_project
-        ).grid(row=0, column=2)
+        ).grid(
+            row=0,
+            column=2
+        )
 
         # New project
         ttk.Label(
             path_frame,
             text="New Project:"
-        ).grid(row=1, column=0, sticky="w", pady=5)
+        ).grid(
+            row=1,
+            column=0,
+            sticky="w",
+            pady=5
+        )
 
         ttk.Entry(
             path_frame,
-            textvariable=self.new_path,
-            width=85
-        ).grid(row=1, column=1, padx=8, sticky="ew")
+            textvariable=self.new_path
+        ).grid(
+            row=1,
+            column=1,
+            padx=8,
+            sticky="ew"
+        )
 
         ttk.Button(
             path_frame,
             text="Browse",
             command=self.select_new_project
-        ).grid(row=1, column=2)
+        ).grid(
+            row=1,
+            column=2
+        )
 
-        path_frame.columnconfigure(1, weight=1)
+        path_frame.columnconfigure(
+            1,
+            weight=1
+        )
 
         # Analyze button
         ttk.Button(
@@ -96,59 +192,208 @@ class ChangeImpactApp:
             command=self.run_analysis
         ).pack(pady=12)
 
-        # Summary section
+        # Summary
         summary_frame = ttk.LabelFrame(
             main_frame,
             text="Analysis Summary",
             padding=10
         )
-        summary_frame.pack(fill=tk.X, pady=5)
+
+        summary_frame.pack(
+            fill=tk.X,
+            pady=5
+        )
 
         self.summary_label = ttk.Label(
             summary_frame,
             text="Select two projects to begin analysis.",
             font=("Arial", 10)
         )
+
         self.summary_label.pack(anchor="w")
 
-        # Main content area
+        # --------------------------------------------------
+        # Impact Analysis
+        # --------------------------------------------------
+
+        impact_frame = ttk.LabelFrame(
+            main_frame,
+            text="Impact Analysis",
+            padding=10
+        )
+
+        impact_frame.pack(
+            fill=tk.X,
+            pady=8
+        )
+
+        # Direct Impact
+        direct_frame = ttk.LabelFrame(
+            impact_frame,
+            text="Direct Impact",
+            padding=8
+        )
+
+        direct_frame.pack(
+            side=tk.LEFT,
+            fill=tk.BOTH,
+            expand=True,
+            padx=5
+        )
+
+        self.direct_tree = ttk.Treeview(
+            direct_frame,
+            columns=("function",),
+            show="headings",
+            height=5
+        )
+
+        self.direct_tree.heading(
+            "function",
+            text="Directly Affected Functions"
+        )
+
+        self.direct_tree.column(
+            "function",
+            width=350
+        )
+
+        direct_scrollbar = ttk.Scrollbar(
+            direct_frame,
+            orient=tk.VERTICAL,
+            command=self.direct_tree.yview
+        )
+
+        self.direct_tree.configure(
+            yscrollcommand=direct_scrollbar.set
+        )
+
+        self.direct_tree.pack(
+            side=tk.LEFT,
+            fill=tk.BOTH,
+            expand=True
+        )
+
+        direct_scrollbar.pack(
+            side=tk.RIGHT,
+            fill=tk.Y
+        )
+
+        # Indirect Impact
+        indirect_frame = ttk.LabelFrame(
+            impact_frame,
+            text="Indirect Impact",
+            padding=8
+        )
+
+        indirect_frame.pack(
+            side=tk.LEFT,
+            fill=tk.BOTH,
+            expand=True,
+            padx=5
+        )
+
+        self.indirect_tree = ttk.Treeview(
+            indirect_frame,
+            columns=("function",),
+            show="headings",
+            height=5
+        )
+
+        self.indirect_tree.heading(
+            "function",
+            text="Indirectly Affected Functions"
+        )
+
+        self.indirect_tree.column(
+            "function",
+            width=350
+        )
+
+        indirect_scrollbar = ttk.Scrollbar(
+            indirect_frame,
+            orient=tk.VERTICAL,
+            command=self.indirect_tree.yview
+        )
+
+        self.indirect_tree.configure(
+            yscrollcommand=indirect_scrollbar.set
+        )
+
+        self.indirect_tree.pack(
+            side=tk.LEFT,
+            fill=tk.BOTH,
+            expand=True
+        )
+
+        indirect_scrollbar.pack(
+            side=tk.RIGHT,
+            fill=tk.Y
+        )
+
+        # --------------------------------------------------
+        # Main Content: Changes + Graph
+        # --------------------------------------------------
+
         content = ttk.Panedwindow(
             main_frame,
             orient=tk.HORIZONTAL
         )
-        content.pack(fill=tk.BOTH, expand=True, pady=10)
 
-        # Left panel: changes
+        content.pack(
+            fill=tk.BOTH,
+            expand=True,
+            pady=10
+        )
+
+        # Changes panel
         left_frame = ttk.LabelFrame(
             content,
             text="Detected Function Changes",
             padding=8
         )
 
-        content.add(left_frame, weight=1)
-
-        columns = ("type", "function")
+        content.add(
+            left_frame,
+            weight=1
+        )
 
         self.tree = ttk.Treeview(
             left_frame,
-            columns=columns,
-            show="headings"
+            columns=("type", "function"),
+            show="headings",
+            height=15
         )
 
-        self.tree.heading("type", text="Change Type")
-        self.tree.heading("function", text="Function")
+        self.tree.heading(
+            "type",
+            text="Change Type"
+        )
 
-        self.tree.column("type", width=100, anchor="center")
-        self.tree.column("function", width=280)
+        self.tree.heading(
+            "function",
+            text="Function"
+        )
 
-        scrollbar = ttk.Scrollbar(
+        self.tree.column(
+            "type",
+            width=100,
+            anchor="center"
+        )
+
+        self.tree.column(
+            "function",
+            width=280
+        )
+
+        changes_scrollbar = ttk.Scrollbar(
             left_frame,
             orient=tk.VERTICAL,
             command=self.tree.yview
         )
 
         self.tree.configure(
-            yscrollcommand=scrollbar.set
+            yscrollcommand=changes_scrollbar.set
         )
 
         self.tree.pack(
@@ -157,28 +402,89 @@ class ChangeImpactApp:
             expand=True
         )
 
-        scrollbar.pack(
+        changes_scrollbar.pack(
             side=tk.RIGHT,
             fill=tk.Y
         )
 
-        # Right panel: dependency graph
+        # Graph panel
         graph_frame = ttk.LabelFrame(
             content,
             text="Function Dependency Graph",
             padding=8
         )
 
-        content.add(graph_frame, weight=2)
+        content.add(
+            graph_frame,
+            weight=2
+        )
 
+        # Graph zoom controls
+        zoom_frame = ttk.Frame(graph_frame)
+
+        zoom_frame.pack(
+            fill=tk.X,
+            pady=(0, 5)
+        )
+
+        ttk.Label(
+            zoom_frame,
+            text="Graph Zoom:"
+        ).pack(
+            side=tk.LEFT,
+            padx=5
+        )
+
+        ttk.Button(
+            zoom_frame,
+            text="+",
+            width=4,
+            command=self.zoom_in
+        ).pack(
+            side=tk.LEFT,
+            padx=3
+        )
+
+        ttk.Button(
+            zoom_frame,
+            text="-",
+            width=4,
+            command=self.zoom_out
+        ).pack(
+            side=tk.LEFT,
+            padx=3
+        )
+
+        ttk.Button(
+            zoom_frame,
+            text="Reset Zoom",
+            command=self.reset_zoom
+        ).pack(
+            side=tk.LEFT,
+            padx=5
+        )
+
+        self.zoom_label = ttk.Label(
+            zoom_frame,
+            text="100%"
+        )
+
+        self.zoom_label.pack(
+            side=tk.RIGHT,
+            padx=10
+        )
+
+        # Figure
         self.figure = Figure(
-            figsize=(7, 5),
+            figsize=self.base_figure_size,
             dpi=100
         )
 
         self.ax = self.figure.add_subplot(111)
 
-        self.ax.set_title("Dependency Graph")
+        self.ax.set_title(
+            "Dependency Graph"
+        )
 
         self.canvas = FigureCanvasTkAgg(
             self.figure,
@@ -190,6 +496,7 @@ class ChangeImpactApp:
             expand=True
         )
 
+        # Matplotlib toolbar
         self.toolbar = NavigationToolbar2Tk(
             self.canvas,
             graph_frame
@@ -198,6 +505,12 @@ class ChangeImpactApp:
         self.toolbar.update()
 
         self.canvas.draw()
+
+        # Mouse wheel zoom over graph
+        self.canvas.mpl_connect(
+            "scroll_event",
+            self.on_graph_scroll
+        )
 
         # Status bar
         self.status_label = ttk.Label(
@@ -212,6 +525,100 @@ class ChangeImpactApp:
             side=tk.BOTTOM,
             pady=(5, 0)
         )
+
+    # --------------------------------------------------
+    # Scroll Functions
+    # --------------------------------------------------
+
+    def update_scroll_region(self, event=None):
+
+        self.page_canvas.configure(
+            scrollregion=self.page_canvas.bbox("all")
+        )
+
+    def resize_scrollable_content(self, event):
+
+        self.page_canvas.itemconfigure(
+            self.canvas_window,
+            width=event.width
+        )
+
+    def on_mousewheel(self, event):
+
+        # Do not scroll the page when the mouse is over the graph.
+        widget = self.root.winfo_containing(
+            event.x_root,
+            event.y_root
+        )
+
+        if widget is not None:
+
+            widget_class = widget.winfo_class()
+
+            if widget_class in ("Canvas",):
+                return
+
+        self.page_canvas.yview_scroll(
+            int(-1 * (event.delta / 120)),
+            "units"
+        )
+
+    # --------------------------------------------------
+    # Graph Zoom Functions
+    # --------------------------------------------------
+
+    def apply_zoom(self):
+
+        width = self.base_figure_size[0] * self.zoom_level
+        height = self.base_figure_size[1] * self.zoom_level
+
+        self.figure.set_size_inches(
+            width,
+            height,
+            forward=True
+        )
+
+        self.zoom_label.config(
+            text=f"{int(self.zoom_level * 100)}%"
+        )
+
+        self.canvas.draw_idle()
+
+    def zoom_in(self):
+
+        self.zoom_level = min(
+            self.zoom_level * 1.2,
+            3.0
+        )
+
+        self.apply_zoom()
+
+    def zoom_out(self):
+
+        self.zoom_level = max(
+            self.zoom_level / 1.2,
+            0.5
+        )
+
+        self.apply_zoom()
+
+    def reset_zoom(self):
+
+        self.zoom_level = 1.0
+
+        self.apply_zoom()
+
+    def on_graph_scroll(self, event):
+
+        if event.button == "up":
+            self.zoom_in()
+
+        elif event.button == "down":
+            self.zoom_out()
+
+    # --------------------------------------------------
+    # Project Selection
+    # --------------------------------------------------
 
     def select_old_project(self):
 
@@ -230,6 +637,10 @@ class ChangeImpactApp:
 
         if path:
             self.new_path.set(path)
+
+    # --------------------------------------------------
+    # Analysis
+    # --------------------------------------------------
 
     def run_analysis(self):
 
@@ -258,13 +669,34 @@ class ChangeImpactApp:
                 new_path
             )
 
-            self.display_changes(result["changes"])
+            changes = result["changes"]
+
+            self.display_changes(changes)
 
             self.graph = result["graph"]
 
-            self.display_graph()
+            changed_functions = (
+                changes["modified"] +
+                changes["added"]
+            )
 
-            changes = result["changes"]
+            changed_functions = [
+                function
+                for function in changed_functions
+                if function in self.graph
+            ]
+
+            impact = analyze_impact(
+                self.graph,
+                changed_functions
+            )
+
+            self.display_impact(impact)
+
+            # Reset zoom after each new analysis
+            self.reset_zoom()
+
+            self.display_graph()
 
             summary = (
                 f"Old files: {result['old_file_count']}   |   "
@@ -273,7 +705,9 @@ class ChangeImpactApp:
                 f"Removed: {len(changes['removed'])}   |   "
                 f"Modified: {len(changes['modified'])}   |   "
                 f"Unchanged: {len(changes['unchanged'])}   |   "
-                f"Graph nodes: {self.graph.number_of_nodes()}   |   "
+                f"Direct Impact: {len(impact['direct'])}   |   "
+                f"Indirect Impact: {len(impact['indirect'])}   |   "
+                f"Graph Nodes: {self.graph.number_of_nodes()}   |   "
                 f"Edges: {self.graph.number_of_edges()}"
             )
 
@@ -296,9 +730,12 @@ class ChangeImpactApp:
                 str(error)
             )
 
+    # --------------------------------------------------
+    # Display Changes
+    # --------------------------------------------------
+
     def display_changes(self, changes):
 
-        # Clear old results.
         for item in self.tree.get_children():
             self.tree.delete(item)
 
@@ -318,6 +755,38 @@ class ChangeImpactApp:
                     tk.END,
                     values=(label, function_name)
                 )
+
+    # --------------------------------------------------
+    # Display Impact
+    # --------------------------------------------------
+
+    def display_impact(self, impact):
+
+        for item in self.direct_tree.get_children():
+            self.direct_tree.delete(item)
+
+        for item in self.indirect_tree.get_children():
+            self.indirect_tree.delete(item)
+
+        for function_name in impact["direct"]:
+
+            self.direct_tree.insert(
+                "",
+                tk.END,
+                values=(function_name,)
+            )
+
+        for function_name in impact["indirect"]:
+
+            self.indirect_tree.insert(
+                "",
+                tk.END,
+                values=(function_name,)
+            )
+
+    # --------------------------------------------------
+    # Display Dependency Graph
+    # --------------------------------------------------
 
     def display_graph(self):
 
@@ -344,7 +813,6 @@ class ChangeImpactApp:
 
             return
 
-        # Calculate node positions.
         positions = nx.spring_layout(
             self.graph,
             seed=42
@@ -367,6 +835,10 @@ class ChangeImpactApp:
 
         self.canvas.draw()
 
+
+# --------------------------------------------------
+# Run Application
+# --------------------------------------------------
 
 def run_app():
 
