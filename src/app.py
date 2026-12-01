@@ -1,6 +1,8 @@
 
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+import math
+import textwrap
 
 import networkx as nx
 
@@ -30,7 +32,7 @@ class ChangeImpactApp:
 
         # Graph zoom settings
         self.zoom_level = 1.0
-        self.base_figure_size = (8, 6)
+        self.base_figure_size = (12, 9)
 
         self.create_interface()
 
@@ -40,11 +42,9 @@ class ChangeImpactApp:
 
     def create_interface(self):
 
-        # Main container
         outer_frame = ttk.Frame(self.root)
         outer_frame.pack(fill=tk.BOTH, expand=True)
 
-        # Scrollable canvas
         self.page_canvas = tk.Canvas(
             outer_frame,
             highlightthickness=0
@@ -71,7 +71,6 @@ class ChangeImpactApp:
             expand=True
         )
 
-        # Scrollable content
         main_frame = ttk.Frame(
             self.page_canvas,
             padding=12
@@ -93,7 +92,6 @@ class ChangeImpactApp:
             self.resize_scrollable_content
         )
 
-        # Mouse wheel scrolling
         self.page_canvas.bind_all(
             "<MouseWheel>",
             self.on_mousewheel
@@ -108,7 +106,10 @@ class ChangeImpactApp:
 
         title.pack(pady=(0, 15))
 
-        # Project selection
+        # --------------------------------------------------
+        # Project Selection
+        # --------------------------------------------------
+
         path_frame = ttk.LabelFrame(
             main_frame,
             text="Project Selection",
@@ -120,7 +121,6 @@ class ChangeImpactApp:
             pady=5
         )
 
-        # Old project
         ttk.Label(
             path_frame,
             text="Old Project:"
@@ -150,7 +150,6 @@ class ChangeImpactApp:
             column=2
         )
 
-        # New project
         ttk.Label(
             path_frame,
             text="New Project:"
@@ -192,7 +191,10 @@ class ChangeImpactApp:
             command=self.run_analysis
         ).pack(pady=12)
 
+        # --------------------------------------------------
         # Summary
+        # --------------------------------------------------
+
         summary_frame = ttk.LabelFrame(
             main_frame,
             text="Analysis Summary",
@@ -480,10 +482,12 @@ class ChangeImpactApp:
             dpi=100
         )
 
+        self.figure.patch.set_facecolor("white")
+
         self.ax = self.figure.add_subplot(111)
 
         self.ax.set_title(
-            "Dependency Graph"
+            "Function Dependency Graph"
         )
 
         self.canvas = FigureCanvasTkAgg(
@@ -545,7 +549,6 @@ class ChangeImpactApp:
 
     def on_mousewheel(self, event):
 
-        # Do not scroll the page when the mouse is over the graph.
         widget = self.root.winfo_containing(
             event.x_root,
             event.y_root
@@ -694,7 +697,7 @@ class ChangeImpactApp:
             self.display_impact(impact)
 
             # Reset zoom after each new analysis
-            self.reset_zoom()
+            self.zoom_level = 1.0
 
             self.display_graph()
 
@@ -785,6 +788,96 @@ class ChangeImpactApp:
             )
 
     # --------------------------------------------------
+    # Graph Label Formatting
+    # --------------------------------------------------
+
+    def format_node_label(self, node_name, max_width=24):
+
+        """
+        Format long function names into multiple lines.
+
+        Example:
+            services/payroll.py::calculate_salary
+
+        Becomes:
+            services/payroll.py::
+            calculate_salary
+        """
+
+        node_name = str(node_name)
+
+        if "::" in node_name:
+
+            file_path, function_name = node_name.split(
+                "::",
+                1
+            )
+
+            file_lines = textwrap.wrap(
+                file_path,
+                width=max_width,
+                break_long_words=True,
+                break_on_hyphens=False
+            )
+
+            function_lines = textwrap.wrap(
+                function_name,
+                width=max_width,
+                break_long_words=True,
+                break_on_hyphens=False
+            )
+
+            if not file_lines:
+                file_lines = [file_path]
+
+            if not function_lines:
+                function_lines = [function_name]
+
+            file_lines[-1] += "::"
+
+            return "\n".join(
+                file_lines + function_lines
+            )
+
+        return "\n".join(
+            textwrap.wrap(
+                node_name,
+                width=max_width,
+                break_long_words=True
+            )
+        )
+
+    # --------------------------------------------------
+    # Dynamic Graph Figure Size
+    # --------------------------------------------------
+
+    def calculate_graph_size(self):
+
+        """
+        Calculate figure dimensions according to graph size.
+        Larger projects receive a larger drawing area.
+        """
+
+        node_count = max(
+            self.graph.number_of_nodes(),
+            1
+        )
+
+        root_size = math.sqrt(node_count)
+
+        width = max(
+            12,
+            min(28, 3.2 * root_size)
+        )
+
+        height = max(
+            9,
+            min(24, 2.7 * root_size)
+        )
+
+        return width, height
+
+    # --------------------------------------------------
     # Display Dependency Graph
     # --------------------------------------------------
 
@@ -793,8 +886,13 @@ class ChangeImpactApp:
         self.ax.clear()
 
         self.ax.set_title(
-            "Function Dependency Graph"
+            "Function Dependency Graph",
+            fontsize=16,
+            fontweight="bold",
+            pad=25
         )
+
+        self.ax.axis("off")
 
         if self.graph.number_of_nodes() == 0:
 
@@ -804,36 +902,180 @@ class ChangeImpactApp:
                 "No function dependencies found.",
                 ha="center",
                 va="center",
+                fontsize=13,
                 transform=self.ax.transAxes
             )
 
-            self.ax.axis("off")
+            self.base_figure_size = (12, 9)
 
+            self.apply_zoom()
+            self.figure.tight_layout()
             self.canvas.draw()
 
             return
 
-        positions = nx.spring_layout(
-            self.graph,
-            seed=42
+        node_count = self.graph.number_of_nodes()
+        edge_count = self.graph.number_of_edges()
+
+        # --------------------------------------------------
+        # 1. Dynamic Figure Size
+        # --------------------------------------------------
+
+        self.base_figure_size = self.calculate_graph_size()
+
+        width = self.base_figure_size[0] * self.zoom_level
+        height = self.base_figure_size[1] * self.zoom_level
+
+        self.figure.set_size_inches(
+            width,
+            height,
+            forward=True
         )
 
-        nx.draw_networkx(
+        # --------------------------------------------------
+        # 2. Better Graph Layout
+        # --------------------------------------------------
+
+        # Increase spacing between nodes.
+        optimal_k = 18.0 / math.sqrt(max(node_count, 1))
+
+        positions = nx.spring_layout(
+            self.graph,
+            seed=42,
+            k=optimal_k,
+            iterations=300,
+            scale=3.0,
+            weight=None
+        )
+
+        # --------------------------------------------------
+        # 3. Format Node Labels
+        # --------------------------------------------------
+
+        labels = {
+            node: self.format_node_label(
+                node,
+                max_width=24
+            )
+            for node in self.graph.nodes()
+        }
+
+        # --------------------------------------------------
+        # 4. Dynamic Node Size
+        # --------------------------------------------------
+
+        if node_count <= 15:
+            node_size = 2400
+            font_size = 8
+
+        elif node_count <= 35:
+            node_size = 2100
+            font_size = 7
+
+        elif node_count <= 60:
+            node_size = 1700
+            font_size = 6
+
+        else:
+            node_size = 1300
+            font_size = 5
+
+        # --------------------------------------------------
+        # 5. Draw Nodes
+        # --------------------------------------------------
+
+        nx.draw_networkx_nodes(
             self.graph,
             positions,
             ax=self.ax,
-            with_labels=True,
-            node_size=1700,
-            font_size=7,
-            arrows=True,
-            arrowsize=18
+            node_size=node_size,
+            node_color="#75B9E7",
+            edgecolors="#24577A",
+            linewidths=1.2,
+            alpha=0.95
         )
 
-        self.ax.axis("off")
+        # --------------------------------------------------
+        # 6. Draw Edges
+        # --------------------------------------------------
 
-        self.figure.tight_layout()
+        nx.draw_networkx_edges(
+            self.graph,
+            positions,
+            ax=self.ax,
+            arrows=True,
+            arrowstyle="-|>",
+            arrowsize=13,
+            width=1.0,
+            edge_color="#536878",
+            alpha=0.65,
+            connectionstyle="arc3,rad=0.08",
+            min_source_margin=12,
+            min_target_margin=15
+        )
 
-        self.canvas.draw()
+        # --------------------------------------------------
+        # 7. Draw Labels
+        # --------------------------------------------------
+
+        nx.draw_networkx_labels(
+            self.graph,
+            positions,
+            labels=labels,
+            ax=self.ax,
+            font_size=font_size,
+            font_family="DejaVu Sans",
+            font_weight="medium",
+            font_color="#172B3A",
+            verticalalignment="center",
+            horizontalalignment="center",
+            bbox={
+                "facecolor": "white",
+                "edgecolor": "none",
+                "alpha": 0.82,
+                "boxstyle": "round,pad=0.25"
+            }
+        )
+
+        # --------------------------------------------------
+        # 8. Improve Drawing Area
+        # --------------------------------------------------
+
+        self.ax.margins(0.22)
+
+        self.ax.set_aspect(
+            "equal",
+            adjustable="datalim"
+        )
+
+        self.ax.set_facecolor("#FFFFFF")
+
+        self.figure.patch.set_facecolor("#FFFFFF")
+
+        # Add information about graph size.
+        self.ax.text(
+            0.01,
+            0.01,
+            f"Functions: {node_count}   |   Dependencies: {edge_count}",
+            transform=self.ax.transAxes,
+            fontsize=9,
+            color="#555555",
+            verticalalignment="bottom"
+        )
+
+        # --------------------------------------------------
+        # 9. Final Rendering
+        # --------------------------------------------------
+
+        self.figure.tight_layout(
+            pad=3.0
+        )
+
+        self.zoom_label.config(
+            text=f"{int(self.zoom_level * 100)}%"
+        )
+
+        self.canvas.draw_idle()
 
 
 # --------------------------------------------------
